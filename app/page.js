@@ -13,19 +13,26 @@ const Circle = dynamic(() => import('react-leaflet').then(mod => mod.Circle), { 
 const LocationMarker = dynamic(() => import('./LocationMarker'), { ssr: false });
 
 // Geoapify API Key
-const GEOAPIFY_KEY = '06cde047658340489ecb43caa8266be';
+const GEOAPIFY_KEY = '06cde047658340489ecb43caa8266be1';
 
 export default function Home() {
   const [userPin, setUserPin] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [suggestions, setSuggestions] = useState([]);
   const [L, setL] = useState(null);
+  const [year, setYear] = useState(2026);
   const mapRef = useRef(null);
 
   const officeLat = 7.4419;
   const officeLng = 125.8133;
   const radiusKm = 50;
 
+  // Set year on mount to fix hydration mismatch
+  useEffect(() => {
+    setYear(new Date().getFullYear());
+  }, []);
+
+  // 
   // Fix Leaflet default icons
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -51,13 +58,25 @@ export default function Home() {
 
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(
-          `https://api.geoapify.com/v1/geocode/autocomplete?text=${encodeURIComponent(
-            searchQuery
-          )}&limit=5&apiKey=${GEOAPIFY_KEY}`
-        );
+        const url = `https://api.geoapify.com/v1/geocode/autocomplete?text=${encodeURIComponent(
+          searchQuery
+        )}&limit=5&apiKey=${GEOAPIFY_KEY}`;
+        
+        const res = await fetch(url);
+        
+        if (!res.ok) {
+          console.error('API Error:', res.status, res.statusText);
+          setSuggestions([]);
+          return;
+        }
+        
         const data = await res.json();
-        setSuggestions(data.features || []);
+        
+        if (data.features && data.features.length > 0) {
+          setSuggestions(data.features);
+        } else {
+          setSuggestions([]);
+        }
       } catch (err) {
         console.error('Geoapify error:', err);
         setSuggestions([]);
@@ -184,11 +203,16 @@ export default function Home() {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Enter your address..."
+                placeholder="Enter your address (e.g., Tagum City, Manila)..."
                 className="w-full p-4 rounded-xl border-2 border-[#96C53B] focus:outline-none focus:ring-2 focus:ring-[#425a1C] text-base sm:text-lg"
               />
+              {searchQuery.length > 0 && searchQuery.length < 3 && (
+                <div className="mt-2 text-sm text-orange-600 px-2">
+                  Type at least 3 characters to see suggestions...
+                </div>
+              )}
               {suggestions.length > 0 && (
-                <div className="mt-3 p-4 bg-white rounded-xl shadow-md border border-[#96C53B]">
+                <div className="mt-3 p-4 bg-white rounded-xl shadow-md border border-[#96C53B] max-h-64 overflow-y-auto">
                   <h3 className="text-base sm:text-lg font-semibold mb-3 text-[#425a1C]">Suggestions</h3>
                   <ul className="space-y-2">
                     {suggestions.map((feature, i) => (
@@ -222,15 +246,15 @@ export default function Home() {
             )}
 
             {/* Leaflet Map */}
-            <div className="h-[350px] sm:h-[450px] md:h-[500px] rounded-2xl overflow-hidden shadow-2xl border-4 border-[#96C53B]">
-              <MapContainer center={[officeLat, officeLng]} zoom={10} style={{ height: '100%', width: '100%' }} ref={mapRef}>
+            <div className="relative h-[350px] sm:h-[450px] md:h-[500px] rounded-2xl overflow-hidden shadow-2xl border-4 border-[#96C53B] z-10">
+              <MapContainer key="service-map" center={[officeLat, officeLng]} zoom={10} style={{ height: '100%', width: '100%', position: 'relative' }} ref={mapRef}>
                 <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution="&copy; OpenStreetMap contributors" />
                 <Marker position={[officeLat, officeLng]} icon={createColoredIcon('blue')}>
                   <Popup>DM Architect Main Office<br />Tagum City, Apokon</Popup>
                 </Marker>
                 {userPin && (
                   <Marker position={[userPin.lat, userPin.lng]} icon={createColoredIcon(distance !== null && distance > radiusKm ? 'red' : 'green')}>
-                    <Popup>Your location</Popup>
+                    <Popup>Your location - {distance} km away</Popup>
                   </Marker>
                 )}
                 <Circle center={[officeLat, officeLng]} radius={radiusKm * 1000} pathOptions={{ color: '#96C53B', fillColor: '#96C53B', fillOpacity: 0.15, weight: 3 }} />
@@ -297,8 +321,8 @@ export default function Home() {
                 { src: '/images/sp.jpg', link: 'https://www.facebook.com/share/p/14RqevSjVjf/' },
                 { src: '/images/yas.jpg', link: 'https://www.facebook.com/share/p/15USaEBBN6A/' }
               ].map((c,i)=>(
-                <div key={i} className="group relative aspect-square rounded-2xl overflow-hidden shadow-lg hover:shadow-2xl transition-shadow duration-300 mx-auto max-w-xs">
-                  <Image src={c.src} alt={`Client ${i+1}`} width={300} height={300} className="rounded-2xl object-cover shadow-lg mx-auto"/>
+                <div key={i} className="group relative aspect-square rounded-2xl overflow-hidden shadow-lg hover:shadow-2xl transition-shadow duration-300 mx-auto max-w-xs w-full">
+                  <Image src={c.src} alt={`Client ${i+1}`} fill sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw" className="object-cover group-hover:scale-105 transition-transform duration-300"/>
                   <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                     <a href={c.link} target="_blank" rel="noopener noreferrer" className="bg-[#96C53B] text-white px-5 py-3 rounded-full font-semibold hover:bg-[#425a1C] transition text-sm sm:text-base">
                       View on Facebook
@@ -321,7 +345,7 @@ export default function Home() {
               <button type="submit" className="bg-[#425a1C] text-white px-8 py-4 rounded-lg font-semibold hover:bg-black transition min-h-[48px] w-full sm:w-auto text-base sm:text-lg">Send Message</button>
             </form>
             <p className="mt-8 text-sm sm:text-base opacity-80">We'll get back to you soon. Thank you!</p>
-          </div>
+          </div>year
         </section>
 
         {/* Footer */}
